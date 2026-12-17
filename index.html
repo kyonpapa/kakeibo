@@ -316,6 +316,7 @@
     input[type="month"],
     input[type="number"],
     input[type="text"],
+    input[type="search"],
     input[type="password"],
     select,
     textarea {
@@ -894,6 +895,10 @@
             <span id="inputListTitle">選択月・分類の入力済みデータ</span>
             <span id="inputListCount" class="card-subtitle">0件</span>
           </div>
+          <div class="form-group" style="margin-bottom: 10px;">
+            <label for="inputSearchKeyword">キーワード検索（一致しないものは非表示）</label>
+            <input type="search" id="inputSearchKeyword" placeholder="カテゴリ・金額・入力者・メモで絞り込み" oninput="renderInputMonthList()" />
+          </div>
           <div id="inputListSummary" class="summary-strip"></div>
           <div class="table-wrap">
             <table>
@@ -918,7 +923,7 @@
       <section id="panelEdit" class="tab-panel" role="tabpanel">
         <div class="card">
           <div class="card-title"><span>対象月の絞り込み</span></div>
-          <div class="form-grid date-type-grid">
+          <div class="form-grid date-type-grid" style="margin-bottom: 10px;">
             <div class="form-group">
               <label for="editFilterMonth">対象月</label>
               <input type="month" id="editFilterMonth" onchange="renderEditList()" />
@@ -927,6 +932,10 @@
               <label for="editFilterType">収支分類</label>
               <select id="editFilterType" onchange="renderEditList()"></select>
             </div>
+          </div>
+          <div class="form-group">
+            <label for="editSearchKeyword">キーワード検索（一致しないものは非表示）</label>
+            <input type="search" id="editSearchKeyword" placeholder="カテゴリ・金額・入力者・メモで絞り込み" oninput="renderEditList()" />
           </div>
         </div>
 
@@ -1122,6 +1131,7 @@
 
     const DEFAULT_PRESETS = [
       { name: 'クリエイト（食費）', type: '支出', category1: '食費', category2: '食料品', memo: 'クリエイト' },
+      { name: 'こども', type: '支出', category1: 'こども', category2: 'こども', memo: 'こども' },
       { name: '給与（収入）', type: '収入', category1: 'パパ給料', category2: '', memo: '給与' }
     ];
 
@@ -1150,6 +1160,10 @@
       priorFixedCandidates: [],
       lastAnalysisSummary: null
     };
+
+    function sleepMs(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
 
     /**
      * GAS API 共通呼び出し関数（CORS回避のため text/plain で POST）
@@ -1256,6 +1270,30 @@
       return match ? `${match[1]}-${String(match[2]).padStart(2, '0')}` : '';
     }
 
+    /**
+     * 検索キーワードにひっかからない（不一致の）レコードを除外する判定
+     * 空白区切りで複数キーワード指定時はAND条件（すべて含まれるものだけ一致）
+     */
+    function matchesSearchKeyword(record, rawKeyword) {
+      const normalizedQuery = String(rawKeyword || '').trim().toLowerCase();
+      if (!normalizedQuery) return true;
+
+      const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
+      const amtNum = Number(record.amount) || 0;
+      const hay = [
+        record.date || '',
+        record.type || '',
+        record.category1 || '',
+        record.category2 || '',
+        String(amtNum),
+        formatYen(amtNum),
+        record.member || '',
+        record.memo || ''
+      ].join(' ').toLowerCase();
+
+      return tokens.every(token => hay.indexOf(token) !== -1);
+    }
+
     function setOptions(selectEl, options, preferredValue) {
       selectEl.innerHTML = '';
       (options || []).forEach(opt => {
@@ -1349,6 +1387,9 @@
         if (err && err.authError) {
           localStorage.removeItem(STORAGE_KEYS.PASSCODE);
           appState.passcode = '';
+          if (savedPasscode) {
+            await sleepMs(1000);
+          }
           const msg = savedPasscode ? '合言葉が変更されたか無効です。再度入力してください。' : '';
           showLockScreen(msg);
         } else {
@@ -1381,7 +1422,7 @@
     }
 
     /**
-     * 合言葉入力フォーム送信
+     * 合言葉入力フォーム送信（認証失敗時は1秒ウェイト）
      */
     async function handlePasscodeSubmit(event) {
       event.preventDefault();
@@ -1407,6 +1448,7 @@
       } catch (err) {
         localStorage.removeItem(STORAGE_KEYS.PASSCODE);
         appState.passcode = '';
+        await sleepMs(1000);
         errEl.className = 'alert alert-error show';
         errEl.textContent = err && err.message ? err.message : '認証に失敗しました。';
       } finally {
@@ -1457,10 +1499,30 @@
               memo: memo || '給与'
             };
           }
+          if (name === 'こども' || category1 === 'こども') {
+            return {
+              name: name || 'こども',
+              type: type || '支出',
+              category1: 'こども',
+              category2: type === '収入' ? '' : (category2 || 'こども'),
+              memo: memo || 'こども'
+            };
+          }
           return { name, type, category1, category2, memo };
         });
 
-      return normalized.length > 0 ? normalized : DEFAULT_PRESETS.slice();
+      const resultList = normalized.length > 0 ? normalized : DEFAULT_PRESETS.slice();
+      const hasKodomo = resultList.some(p => p.name === 'こども' || p.category1 === 'こども');
+      if (!hasKodomo) {
+        resultList.push({
+          name: 'こども',
+          type: '支出',
+          category1: 'こども',
+          category2: 'こども',
+          memo: 'こども'
+        });
+      }
+      return resultList;
     }
 
     function applySettingsToUI(settings) {
@@ -1527,6 +1589,17 @@
         cat1Sel.value = preset.category1;
       }
 
+      if (preset.type !== '収入' && preset.category2) {
+        const cat2Sel = document.getElementById('inputCategory2');
+        if (!Array.from(cat2Sel.options).some(o => o.value === preset.category2)) {
+          const opt2 = document.createElement('option');
+          opt2.value = preset.category2;
+          opt2.textContent = preset.category2;
+          cat2Sel.appendChild(opt2);
+          cat2Sel.value = preset.category2;
+        }
+      }
+
       document.getElementById('inputMemo').value = preset.memo || '';
       renderInputMonthList();
       document.getElementById('inputAmount').focus();
@@ -1567,25 +1640,31 @@
       const dateVal = document.getElementById('inputDate').value || getTodayDateStr();
       const targetMonth = extractMonth(dateVal);
       const targetType = document.getElementById('inputType').value;
+      const keywordEl = document.getElementById('inputSearchKeyword');
+      const keyword = keywordEl ? keywordEl.value : '';
 
       document.getElementById('inputListTitle').textContent = `${targetMonth}（${targetType}）の入力済みデータ`;
 
       const filtered = appState.records
-        .filter(r => r.month === targetMonth && r.type === targetType)
+        .filter(r => r.month === targetMonth && r.type === targetType && matchesSearchKeyword(r, keyword))
         .sort((a, b) => b.date.localeCompare(a.date) || b.rowIndex - a.rowIndex);
 
       const totalAmount = filtered.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
       document.getElementById('inputListCount').textContent = `${filtered.length}件`;
 
       const amountClass = targetType === '収入' ? 'amount-income' : 'amount-expense';
+      const keywordLabel = String(keyword || '').trim() ? ` ／ 検索:「${escapeHtml(String(keyword).trim())}」` : '';
       document.getElementById('inputListSummary').innerHTML = `
-        <span>対象月：<strong>${escapeHtml(targetMonth)}</strong> ／ 分類：<strong>${escapeHtml(targetType)}</strong></span>
+        <span>対象月：<strong>${escapeHtml(targetMonth)}</strong> ／ 分類：<strong>${escapeHtml(targetType)}</strong>${keywordLabel}</span>
         <span>合計：<strong class="${amountClass}">${formatYen(totalAmount)}</strong></span>
       `;
 
       const tbody = document.getElementById('inputListBody');
       if (filtered.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" class="empty-msg">該当する入力済みデータはありません。</td></tr>';
+        const emptyText = String(keyword || '').trim()
+          ? '検索条件に一致するデータはありません。'
+          : '該当する入力済みデータはありません。';
+        tbody.innerHTML = `<tr><td colspan="5" class="empty-msg">${escapeHtml(emptyText)}</td></tr>`;
         return;
       }
 
@@ -1640,7 +1719,7 @@
           );
           if (!ok) {
             setSyncStatus('同期済み');
-            setFeedback('inputFeedback', '登録をキャンセルしました。', 'warn');
+            setFeedback('inputFeedback', '登録をキャンセルしました。入力内容は保持されています。', 'warn');
             return;
           }
         }
@@ -1649,17 +1728,19 @@
         setSyncStatus('登録中...');
 
         const addRes = await callApi('addRecord', { payload });
-        setSyncStatus('同期済み');
-        if (addRes && addRes.success) {
-          appState.records = addRes.records || [];
-          document.getElementById('inputAmount').value = '';
-          document.getElementById('inputMemo').value = '';
-          setFeedback('inputFeedback', '登録が完了しました。', 'success');
-          refreshAllViews();
+        if (!addRes || !addRes.success) {
+          throw new Error((addRes && addRes.error) || '登録に失敗しました。');
         }
+
+        setSyncStatus('同期済み');
+        appState.records = addRes.records || [];
+        document.getElementById('inputAmount').value = '';
+        document.getElementById('inputMemo').value = '';
+        setFeedback('inputFeedback', '登録が完了しました。', 'success');
+        refreshAllViews();
       } catch (err) {
         setSyncStatus('エラー');
-        setFeedback('inputFeedback', '処理に失敗しました: ' + (err && err.message ? err.message : err), 'error');
+        setFeedback('inputFeedback', '送信に失敗しました（入力内容は保持されています）: ' + (err && err.message ? err.message : err), 'error');
       } finally {
         submitBtn.disabled = false;
         submitBtn.textContent = '送信する';
@@ -1796,13 +1877,14 @@
 
       try {
         const res = await callApi('copyPriorMonthFixedCosts', { itemsToCopy: selectedItems });
+        if (!res || !res.success) {
+          throw new Error((res && res.error) || 'コピーに失敗しました。');
+        }
         setSyncStatus('同期済み');
         closeCopyFixedModal();
-        if (res && res.success) {
-          appState.records = res.records || [];
-          setFeedback('inputFeedback', `${res.copiedCount}件のデータをコピーしました。`, 'success');
-          refreshAllViews();
-        }
+        appState.records = res.records || [];
+        setFeedback('inputFeedback', `${res.copiedCount}件のデータをコピーしました。`, 'success');
+        refreshAllViews();
       } catch (err) {
         setSyncStatus('エラー');
         window.alert('コピーに失敗しました: ' + (err && err.message ? err.message : err));
@@ -1815,16 +1897,25 @@
     function renderEditList() {
       const targetMonth = document.getElementById('editFilterMonth').value || getCurrentMonthStr();
       const filterType = document.getElementById('editFilterType').value || 'すべて';
+      const keywordEl = document.getElementById('editSearchKeyword');
+      const keyword = keywordEl ? keywordEl.value : '';
 
       const filtered = appState.records
-        .filter(r => r.month === targetMonth && (filterType === 'すべて' || r.type === filterType))
+        .filter(r =>
+          r.month === targetMonth &&
+          (filterType === 'すべて' || r.type === filterType) &&
+          matchesSearchKeyword(r, keyword)
+        )
         .sort((a, b) => b.date.localeCompare(a.date) || b.rowIndex - a.rowIndex);
 
       document.getElementById('editListCount').textContent = `${filtered.length}件`;
       const tbody = document.getElementById('editListBody');
 
       if (filtered.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="empty-msg">該当するデータはありません。</td></tr>';
+        const emptyText = String(keyword || '').trim()
+          ? '検索条件に一致するデータはありません。'
+          : '該当するデータはありません。';
+        tbody.innerHTML = `<tr><td colspan="7" class="empty-msg">${escapeHtml(emptyText)}</td></tr>`;
         return;
       }
 
@@ -1914,16 +2005,17 @@
 
       try {
         const res = await callApi('updateRecord', { payload });
+        if (!res || !res.success) {
+          throw new Error((res && res.error) || '更新に失敗しました。');
+        }
         setSyncStatus('同期済み');
         closeEditModal();
-        if (res && res.success) {
-          appState.records = res.records || [];
-          setFeedback('editFeedback', 'データを更新しました。', 'success');
-          refreshAllViews();
-        }
+        appState.records = res.records || [];
+        setFeedback('editFeedback', 'データを更新しました。', 'success');
+        refreshAllViews();
       } catch (err) {
         setSyncStatus('エラー');
-        window.alert('更新に失敗しました: ' + (err && err.message ? err.message : err));
+        window.alert('更新に失敗しました（編集内容は保持されています）: ' + (err && err.message ? err.message : err));
       } finally {
         saveBtn.disabled = false;
         saveBtn.textContent = '更新を保存';
@@ -1936,12 +2028,13 @@
       setSyncStatus('削除中...');
       try {
         const res = await callApi('deleteRecord', { rowIndex, createdAt });
-        setSyncStatus('同期済み');
-        if (res && res.success) {
-          appState.records = res.records || [];
-          setFeedback('editFeedback', 'データを削除しました。', 'success');
-          refreshAllViews();
+        if (!res || !res.success) {
+          throw new Error((res && res.error) || '削除に失敗しました。');
         }
+        setSyncStatus('同期済み');
+        appState.records = res.records || [];
+        setFeedback('editFeedback', 'データを削除しました。', 'success');
+        refreshAllViews();
       } catch (err) {
         setSyncStatus('エラー');
         setFeedback('editFeedback', '削除に失敗しました: ' + (err && err.message ? err.message : err), 'error');
