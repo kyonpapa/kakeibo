@@ -1131,7 +1131,7 @@
 
     const DEFAULT_PRESETS = [
       { name: 'クリエイト（食費）', type: '支出', category1: '食費', category2: '食料品', memo: 'クリエイト' },
-      { name: 'こども', type: '支出', category1: 'こども', category2: 'こども', memo: 'こども' },
+      { name: 'こども', type: '支出', category1: 'こども', category2: 'こども', memo: '' },
       { name: '給与（収入）', type: '収入', category1: 'パパ給料', category2: '', memo: '給与' }
     ];
 
@@ -1505,7 +1505,7 @@
               type: type || '支出',
               category1: 'こども',
               category2: type === '収入' ? '' : (category2 || 'こども'),
-              memo: memo || 'こども'
+              memo: memo || ''
             };
           }
           return { name, type, category1, category2, memo };
@@ -1519,7 +1519,7 @@
           type: '支出',
           category1: 'こども',
           category2: 'こども',
-          memo: 'こども'
+          memo: ''
         });
       }
       return resultList;
