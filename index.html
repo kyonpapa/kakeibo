@@ -1,0 +1,2126 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>共有家計簿</title>
+
+  <!-- PWA / モバイル全画面対応 -->
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="家計簿" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%232563eb'/%3E%3Ctext x='96' y='118' font-size='92' text-anchor='middle' fill='%23ffffff' font-family='sans-serif' font-weight='bold'%3E%C2%A5%3C/text%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%232563eb'/%3E%3Ctext x='96' y='118' font-size='92' text-anchor='middle' fill='%23ffffff' font-family='sans-serif' font-weight='bold'%3E%C2%A5%3C/text%3E%3C/svg%3E" />
+
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --text: #1e293b;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --expense: #dc2626;
+      --expense-soft: #fef2f2;
+      --income: #059669;
+      --income-soft: #ecfdf5;
+      --warn-bg: #fffbeb;
+      --warn-text: #92400e;
+      --radius: 12px;
+      --shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      overflow-x: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", Meiryo, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      font-size: 16px;
+    }
+
+    /* 初期ローディング画面（チラつき防止） */
+    #loadingScreen {
+      position: fixed;
+      inset: 0;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+      z-index: 10000;
+    }
+
+    #loadingScreen.hidden {
+      display: none;
+    }
+
+    .spinner {
+      width: 36px;
+      height: 36px;
+      border: 4px solid var(--border);
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* 合言葉認証画面 */
+    #lockScreen {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+      z-index: 9999;
+    }
+
+    #lockScreen.active {
+      display: flex;
+    }
+
+    .lock-card {
+      width: 100%;
+      max-width: 380px;
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding: 24px 20px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+    }
+
+    .lock-card h2 {
+      margin: 0 0 8px;
+      font-size: 18px;
+    }
+
+    .lock-card p {
+      margin: 0 0 16px;
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+
+    /* メインアプリ本体（認証完了まで非表示） */
+    #mainApp {
+      display: none;
+      min-height: 100dvh;
+      padding-bottom: calc(24px + env(safe-area-inset-bottom));
+    }
+
+    #mainApp.active {
+      display: block;
+    }
+
+    .app-header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+      padding-top: env(safe-area-inset-top);
+    }
+
+    .header-inner {
+      width: 100%;
+      max-width: 640px;
+      margin: 0 auto;
+      padding: 10px 12px 0;
+    }
+
+    .header-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      min-width: 0;
+    }
+
+    .app-title {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .status-pill {
+      font-size: 11px;
+      color: var(--text-muted);
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      padding: 3px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .logout-btn {
+      appearance: none;
+      border: 1px solid #cbd5e1;
+      background: var(--surface-alt);
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      min-height: 28px;
+    }
+
+    .logout-btn:hover {
+      background: #e2e8f0;
+      color: var(--text);
+    }
+
+    .tab-bar {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 4px;
+    }
+
+    .tab-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      padding: 10px 4px;
+      min-height: 44px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+      border-bottom: 3px solid transparent;
+      cursor: pointer;
+      transition: color 0.15s, border-color 0.15s, background-color 0.15s;
+      border-radius: 8px 8px 0 0;
+      min-width: 0;
+      white-space: nowrap;
+    }
+
+    .tab-btn:hover {
+      background: var(--surface-alt);
+      color: var(--text);
+    }
+
+    .tab-btn.active {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+      background: var(--primary-soft);
+    }
+
+    .container {
+      width: 100%;
+      max-width: 640px;
+      margin: 0 auto;
+      padding: 12px;
+    }
+
+    .tab-panel {
+      display: none;
+      min-width: 0;
+    }
+
+    .tab-panel.active {
+      display: block;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      box-shadow: var(--shadow);
+      margin-bottom: 14px;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .card-title {
+      margin: 0 0 12px;
+      font-size: 16px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .card-subtitle {
+      font-size: 12px;
+      font-weight: 400;
+      color: var(--text-muted);
+    }
+
+    /* 2列グリッド（スマホでも基本2列維持） */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .form-grid.date-type-grid {
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .form-group.full-width {
+      grid-column: 1 / -1;
+    }
+
+    label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* iOS Safari 自動ズーム防止のため 16px 以上を徹底 */
+    input[type="date"],
+    input[type="month"],
+    input[type="number"],
+    input[type="text"],
+    input[type="password"],
+    select,
+    textarea {
+      width: 100%;
+      min-width: 0;
+      height: 44px;
+      padding: 8px 10px;
+      font-size: 16px;
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      appearance: none;
+      -webkit-appearance: none;
+    }
+
+    select {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 10px center;
+      padding-right: 28px;
+    }
+
+    input:focus,
+    select:focus,
+    textarea:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    }
+
+    select:disabled {
+      background-color: #f1f5f9;
+      color: #94a3b8;
+      border-color: #e2e8f0;
+      cursor: not-allowed;
+    }
+
+    .preset-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .preset-chip {
+      appearance: none;
+      border: 1px solid #cbd5e1;
+      background: var(--surface-alt);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 36px;
+      transition: all 0.15s;
+    }
+
+    .preset-chip:hover {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+
+    .sub-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 44px;
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--primary-hover);
+    }
+
+    .btn-secondary {
+      background: var(--surface-alt);
+      color: var(--text);
+      border-color: #cbd5e1;
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: #e2e8f0;
+    }
+
+    .btn-danger {
+      background: #ffffff;
+      color: var(--expense);
+      border-color: #fecaca;
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: var(--expense-soft);
+    }
+
+    .btn-sm {
+      min-height: 36px;
+      padding: 4px 10px;
+      font-size: 12px;
+    }
+
+    .submit-row {
+      margin-top: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .btn-submit {
+      width: 100%;
+      height: 48px;
+      font-size: 16px;
+    }
+
+    .alert {
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      display: none;
+      word-break: break-word;
+    }
+
+    .alert.show {
+      display: block;
+    }
+
+    .alert-success {
+      background: var(--income-soft);
+      color: #065f46;
+      border: 1px solid #a7f3d0;
+    }
+
+    .alert-error {
+      background: var(--expense-soft);
+      color: #991b1b;
+      border: 1px solid #fecaca;
+    }
+
+    .alert-warn {
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      border: 1px solid #fde68a;
+    }
+
+    .summary-strip {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 12px;
+      background: var(--surface-alt);
+      border-radius: 8px;
+      margin-bottom: 12px;
+      font-size: 13px;
+    }
+
+    .amount-expense {
+      color: var(--expense);
+      font-weight: 700;
+    }
+
+    .amount-income {
+      color: var(--income);
+      font-weight: 700;
+    }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th, td {
+      padding: 9px 6px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+
+    th {
+      background: var(--surface-alt);
+      color: var(--text-muted);
+      font-weight: 700;
+      font-size: 11px;
+    }
+
+    td.num, th.num {
+      text-align: right;
+    }
+
+    td.memo-cell {
+      white-space: normal;
+      min-width: 90px;
+      max-width: 180px;
+      word-break: break-word;
+    }
+
+    .action-btns {
+      display: flex;
+      gap: 4px;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .badge-expense {
+      background: var(--expense-soft);
+      color: var(--expense);
+    }
+
+    .badge-income {
+      background: var(--income-soft);
+      color: var(--income);
+    }
+
+    .cat-sub-badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 6px;
+      font-size: 11px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      margin-left: 4px;
+    }
+
+    .empty-msg {
+      text-align: center;
+      color: var(--text-muted);
+      padding: 20px 8px;
+      font-size: 13px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .kpi-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 8px;
+      min-width: 0;
+    }
+
+    .kpi-label {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-bottom: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .kpi-val {
+      font-size: 14px;
+      font-weight: 700;
+      word-break: break-all;
+    }
+
+    .kpi-sub {
+      font-size: 11px;
+      margin-top: 2px;
+      color: var(--text-muted);
+      word-break: break-word;
+    }
+
+    .diff-bar-wrap {
+      width: 68px;
+      height: 8px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+      display: inline-block;
+      vertical-align: middle;
+      margin-right: 4px;
+    }
+
+    .diff-bar-fill {
+      height: 100%;
+      background: var(--primary);
+      border-radius: 999px;
+    }
+
+    .ai-box {
+      background: var(--surface-alt);
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 14px;
+      margin-top: 12px;
+      white-space: pre-wrap;
+      font-size: 14px;
+      line-height: 1.65;
+      display: none;
+      word-break: break-word;
+    }
+
+    .ai-box.show {
+      display: block;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));
+      z-index: 2000;
+    }
+
+    .modal-backdrop.active {
+      display: flex;
+    }
+
+    .modal-panel {
+      width: 100%;
+      max-width: 560px;
+      max-height: 90dvh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding: 16px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.25);
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      gap: 8px;
+    }
+
+    .modal-header h3 {
+      margin: 0;
+      font-size: 16px;
+    }
+
+    .modal-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    .copy-item-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 8px;
+      background: var(--surface-alt);
+      min-width: 0;
+    }
+
+    .copy-item-row label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      cursor: pointer;
+      flex: 1;
+      min-width: 0;
+      font-weight: 500;
+      font-size: 13px;
+      white-space: normal;
+    }
+
+    .copy-item-row input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+      flex-shrink: 0;
+      appearance: auto;
+      -webkit-appearance: checkbox;
+    }
+
+    .copy-amount-input {
+      width: 108px;
+      height: 40px;
+      padding: 4px 8px;
+      font-size: 16px;
+      text-align: right;
+      flex-shrink: 0;
+    }
+
+    /* スマホ標準幅でのKPI調整 */
+    @media (max-width: 480px) {
+      .kpi-grid {
+        grid-template-columns: 1fr;
+      }
+      .kpi-box {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+    }
+
+    /* 極端に狭い画面（340px以下）のみ縦1列に折り返し */
+    @media (max-width: 340px) {
+      .form-grid,
+      .form-grid.date-type-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 起動時ローディング画面（チラつき防止） -->
+  <div id="loadingScreen" aria-live="polite">
+    <div class="spinner"></div>
+    <div style="font-size: 14px; color: var(--text-muted); font-weight: 600;">読み込み中...</div>
+  </div>
+
+  <!-- 合言葉認証画面 -->
+  <div id="lockScreen" aria-modal="true" role="dialog">
+    <div class="lock-card">
+      <h2>共有家計簿アクセス認証</h2>
+      <p>合言葉（パスコード）を入力してください。一度認証するとこの端末では次回から自動ログインします。</p>
+      <form onsubmit="handlePasscodeSubmit(event)">
+        <div class="form-group">
+          <label for="passcodeInput">合言葉（パスコード）</label>
+          <input type="password" id="passcodeInput" placeholder="パスコードを入力" autocomplete="off" required />
+        </div>
+        <div id="lockError" class="alert alert-error" style="margin-top: 10px;"></div>
+        <div class="submit-row">
+          <button type="submit" id="passcodeSubmitBtn" class="btn btn-primary btn-submit">認証する</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- メインアプリ画面 -->
+  <div id="mainApp">
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="header-top">
+          <h1 class="app-title">共有家計簿</h1>
+          <div class="header-right">
+            <span id="syncStatus" class="status-pill">同期済み</span>
+            <button type="button" class="logout-btn" onclick="handleLogout()" title="保存した合言葉をクリアしてログアウト">ログアウト</button>
+          </div>
+        </div>
+        <nav class="tab-bar" role="tablist">
+          <button type="button" id="tabBtnInput" class="tab-btn active" role="tab" aria-selected="true" onclick="switchTab('input')">
+            支出・収入入力
+          </button>
+          <button type="button" id="tabBtnEdit" class="tab-btn" role="tab" aria-selected="false" onclick="switchTab('edit')">
+            データ編集
+          </button>
+          <button type="button" id="tabBtnAnalysis" class="tab-btn" role="tab" aria-selected="false" onclick="switchTab('analysis')">
+            分析・AI
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container">
+      <div id="globalNotice" class="alert alert-warn" style="margin-bottom: 12px;"></div>
+
+      <!-- 1. 支出・収入入力タブ -->
+      <section id="panelInput" class="tab-panel active" role="tabpanel">
+        <div class="card">
+          <div class="card-title">
+            <span>収支の入力</span>
+            <span class="card-subtitle">連動／プリセット／先月コピー</span>
+          </div>
+
+          <div id="presetStrip" class="preset-strip" aria-label="よく使うプリセット"></div>
+
+          <div class="sub-actions">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="openPriorFixedCostModal()">
+              先月の固定費をコピー
+            </button>
+          </div>
+
+          <form id="entryForm" onsubmit="handleEntrySubmit(event)">
+            <div class="form-grid date-type-grid" style="margin-bottom: 10px;">
+              <div class="form-group">
+                <label for="inputDate">1. 日付</label>
+                <input type="date" id="inputDate" required onchange="renderInputMonthList()" />
+              </div>
+
+              <div class="form-group">
+                <label for="inputType">2. 収支分類</label>
+                <select id="inputType" required onchange="onTypeChange('inputType', 'inputCategory1', 'inputCategory2'); renderInputMonthList()"></select>
+              </div>
+            </div>
+
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="inputCategory1">3. カテゴリ1</label>
+                <select id="inputCategory1" required onchange="onCategory1Change('inputType', 'inputCategory1', 'inputCategory2')"></select>
+              </div>
+
+              <div class="form-group">
+                <label for="inputCategory2">4. カテゴリ2</label>
+                <select id="inputCategory2"></select>
+              </div>
+
+              <div class="form-group">
+                <label for="inputAmount">5. 金額（円）</label>
+                <input type="number" id="inputAmount" inputmode="numeric" min="1" step="1" placeholder="例: 1500" required />
+              </div>
+
+              <div class="form-group">
+                <label for="inputMember">6. 入力者</label>
+                <select id="inputMember" required onchange="saveMemberToStorage()"></select>
+              </div>
+
+              <div class="form-group full-width">
+                <label for="inputMemo">7. メモ（任意）</label>
+                <input type="text" id="inputMemo" maxlength="200" placeholder="例: クリエイト、電気代など" />
+              </div>
+            </div>
+
+            <div class="submit-row">
+              <div id="inputFeedback" class="alert"></div>
+              <button type="submit" id="submitEntryBtn" class="btn btn-primary btn-submit">送信する</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span id="inputListTitle">選択月・分類の入力済みデータ</span>
+            <span id="inputListCount" class="card-subtitle">0件</span>
+          </div>
+          <div id="inputListSummary" class="summary-strip"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>日付</th>
+                  <th>カテゴリ1 / カテゴリ2</th>
+                  <th class="num">金額</th>
+                  <th>入力者</th>
+                  <th>メモ</th>
+                </tr>
+              </thead>
+              <tbody id="inputListBody">
+                <tr><td colspan="5" class="empty-msg">データを読み込んでいます...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 入力済みデータ編集タブ -->
+      <section id="panelEdit" class="tab-panel" role="tabpanel">
+        <div class="card">
+          <div class="card-title"><span>対象月の絞り込み</span></div>
+          <div class="form-grid date-type-grid">
+            <div class="form-group">
+              <label for="editFilterMonth">対象月</label>
+              <input type="month" id="editFilterMonth" onchange="renderEditList()" />
+            </div>
+            <div class="form-group">
+              <label for="editFilterType">収支分類</label>
+              <select id="editFilterType" onchange="renderEditList()"></select>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>入力済みデータ一覧（編集・削除）</span>
+            <span id="editListCount" class="card-subtitle">0件</span>
+          </div>
+          <div id="editFeedback" class="alert" style="margin-bottom: 12px;"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>日付</th>
+                  <th>分類</th>
+                  <th>カテゴリ1 / カテゴリ2</th>
+                  <th class="num">金額</th>
+                  <th>入力者</th>
+                  <th>メモ</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="editListBody">
+                <tr><td colspan="7" class="empty-msg">データを読み込んでいます...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. 分析・AIタブ -->
+      <section id="panelAnalysis" class="tab-panel" role="tabpanel">
+        <div class="card">
+          <div class="card-title"><span>月次比較分析</span></div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="analysisTargetMonth">対象月</label>
+              <input type="month" id="analysisTargetMonth" onchange="renderAnalysis()" />
+            </div>
+            <div class="form-group">
+              <label for="analysisCompareMonth">比較月</label>
+              <input type="month" id="analysisCompareMonth" onchange="renderAnalysis()" />
+            </div>
+          </div>
+
+          <div id="analysisKpiGrid" class="kpi-grid" style="margin-top: 14px;"></div>
+
+          <h3 style="margin: 14px 0 8px; font-size: 14px;">カテゴリ1別 支出比較</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>カテゴリ1（支出）</th>
+                  <th class="num">対象月</th>
+                  <th class="num">比較月</th>
+                  <th class="num">差額</th>
+                  <th>増減</th>
+                </tr>
+              </thead>
+              <tbody id="analysisCategory1Body">
+                <tr><td colspan="5" class="empty-msg">集計中...</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3 style="margin: 18px 0 8px; font-size: 14px;">カテゴリ2（内訳）別 支出比較</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>カテゴリ1 / カテゴリ2</th>
+                  <th class="num">対象月</th>
+                  <th class="num">比較月</th>
+                  <th class="num">差額</th>
+                </tr>
+              </thead>
+              <tbody id="analysisCategory2Body">
+                <tr><td colspan="4" class="empty-msg">集計中...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>AI家計アドバイス（Gemini）</span>
+            <span id="aiKeyStatus" class="card-subtitle"></span>
+          </div>
+          <p style="margin: 0 0 12px; font-size: 13px; color: var(--text-muted);">
+            対象月と比較月の収支・カテゴリ1・カテゴリ2・メモの情報をAIに渡し、改善ポイントを提案します。
+          </p>
+          <button type="button" id="runAiBtn" class="btn btn-primary" style="width: 100%;" onclick="handleRunGeminiAnalysis()">
+            AIで家計を分析する
+          </button>
+          <div id="aiError" class="alert alert-error" style="margin-top: 10px;"></div>
+          <div id="aiResultBox" class="ai-box"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- データ編集モーダル -->
+  <div id="editModal" class="modal-backdrop" aria-modal="true" role="dialog">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h3>データの編集</h3>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeEditModal()">閉じる</button>
+      </div>
+      <form id="editForm" onsubmit="handleEditSave(event)">
+        <input type="hidden" id="editRowIndex" />
+        <input type="hidden" id="editCreatedAt" />
+        <div class="form-grid date-type-grid" style="margin-bottom: 10px;">
+          <div class="form-group">
+            <label for="editDate">日付</label>
+            <input type="date" id="editDate" required />
+          </div>
+          <div class="form-group">
+            <label for="editType">収支分類</label>
+            <select id="editType" required onchange="onTypeChange('editType', 'editCategory1', 'editCategory2')"></select>
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="editCategory1">カテゴリ1</label>
+            <select id="editCategory1" required onchange="onCategory1Change('editType', 'editCategory1', 'editCategory2')"></select>
+          </div>
+          <div class="form-group">
+            <label for="editCategory2">カテゴリ2</label>
+            <select id="editCategory2"></select>
+          </div>
+          <div class="form-group">
+            <label for="editAmount">金額（円）</label>
+            <input type="number" id="editAmount" inputmode="numeric" min="1" step="1" required />
+          </div>
+          <div class="form-group">
+            <label for="editMember">入力者</label>
+            <select id="editMember" required></select>
+          </div>
+          <div class="form-group full-width">
+            <label for="editMemo">メモ</label>
+            <input type="text" id="editMemo" maxlength="200" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeEditModal()">キャンセル</button>
+          <button type="submit" id="saveEditBtn" class="btn btn-primary">更新を保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 先月の固定費コピーモーダル -->
+  <div id="copyFixedModal" class="modal-backdrop" aria-modal="true" role="dialog">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h3 id="copyFixedTitle">先月の固定費をコピー</h3>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeCopyFixedModal()">閉じる</button>
+      </div>
+      <p id="copyFixedDesc" style="margin: 0 0 12px; font-size: 13px; color: var(--text-muted);"></p>
+      <div id="copyFixedList"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="closeCopyFixedModal()">キャンセル</button>
+        <button type="button" id="execCopyFixedBtn" class="btn btn-primary" onclick="executeCopyFixedCosts()">選択した項目をコピー</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // GASのウェブアプリURL（/execで終わるURL）をここに貼り付けてください
+    const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbzTz5oMMR9B8482gXiyqNz1OZwaWBGzZsBbjHiAb0g-qUeudcVJKopPocJUkHrzobX9yg/exec';
+
+    const STORAGE_KEYS = {
+      MEMBER: 'shared_kakeibo_member_v1',
+      PASSCODE: 'shared_kakeibo_passcode_v1'
+    };
+
+    const FALLBACK_HIERARCHY = {
+      '固定費': ['住宅ローン', 'ガス', '電気', '通信費', '水道'],
+      '食費': ['食料品', '外食'],
+      '日用品雑貨等': ['日用品', '雑貨', '家具・家電', '車'],
+      'こども': ['こども'],
+      '交際費・イベント': ['交際費', 'イベント'],
+      'その他': ['その他']
+    };
+
+    const FALLBACK_INCOME_CATEGORIES = [
+      'パパ給料',
+      'ママ給料',
+      'パパボーナス',
+      'ママボーナス',
+      'その他'
+    ];
+
+    const DEFAULT_PRESETS = [
+      { name: 'クリエイト（食費）', type: '支出', category1: '食費', category2: '食料品', memo: 'クリエイト' },
+      { name: '給与（収入）', type: '収入', category1: 'パパ給料', category2: '', memo: '給与' }
+    ];
+
+    const EXTRA_FIXED_COPY_ITEM = {
+      label: '変動費 / 食料品（ハミングウォーター）',
+      type: '支出',
+      category1: '変動費',
+      category2: '食料品',
+      memo: 'ハミングウォーター',
+      defaultAmount: 0
+    };
+
+    const appState = {
+      passcode: '',
+      settings: {
+        types: ['支出', '収入'],
+        categoryHierarchy: FALLBACK_HIERARCHY,
+        categories: Object.keys(FALLBACK_HIERARCHY),
+        incomeCategories: FALLBACK_INCOME_CATEGORIES,
+        members: ['パパ', 'ママ'],
+        presets: DEFAULT_PRESETS,
+        aiConfigured: false,
+        passcodeConfigured: false
+      },
+      records: [],
+      priorFixedCandidates: [],
+      lastAnalysisSummary: null
+    };
+
+    /**
+     * GAS API 共通呼び出し関数（CORS回避のため text/plain で POST）
+     */
+    async function callApi(action, params = {}) {
+      if (!GAS_API_URL || GAS_API_URL.indexOf('http') !== 0) {
+        throw new Error('GAS_API_URL が未設定です。index.html の先頭で /exec のURLを設定してください。');
+      }
+
+      const payloadParams = Object.assign({}, params);
+      if (payloadParams.passcode === undefined && appState.passcode) {
+        payloadParams.passcode = appState.passcode;
+      }
+
+      const response = await fetch(GAS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: action,
+          params: payloadParams
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error(`通信エラーが発生しました (HTTP ${response.status})`);
+      }
+
+      const json = await response.json();
+      if (!json || json.ok !== true) {
+        const err = new Error((json && json.error) || 'サーバー側でエラーが発生しました。');
+        err.authError = Boolean(json && json.authError);
+        throw err;
+      }
+
+      return json.data;
+    }
+
+    function showLoadingScreen() {
+      document.getElementById('loadingScreen').classList.remove('hidden');
+      document.getElementById('lockScreen').classList.remove('active');
+      document.getElementById('mainApp').classList.remove('active');
+    }
+
+    function showLockScreen(errorMsg) {
+      document.getElementById('loadingScreen').classList.add('hidden');
+      document.getElementById('mainApp').classList.remove('active');
+      document.getElementById('lockScreen').classList.add('active');
+      const errEl = document.getElementById('lockError');
+      if (errorMsg) {
+        errEl.className = 'alert alert-error show';
+        errEl.textContent = errorMsg;
+      } else {
+        errEl.className = 'alert';
+        errEl.textContent = '';
+      }
+      setTimeout(() => {
+        document.getElementById('passcodeInput').focus();
+      }, 100);
+    }
+
+    function showMainApp() {
+      document.getElementById('loadingScreen').classList.add('hidden');
+      document.getElementById('lockScreen').classList.remove('active');
+      document.getElementById('mainApp').classList.add('active');
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatYen(num) {
+      return (Number(num) || 0).toLocaleString('ja-JP') + '円';
+    }
+
+    function getTodayDateStr() {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    }
+
+    function getCurrentMonthStr() {
+      return getTodayDateStr().slice(0, 7);
+    }
+
+    function getPreviousMonthStr(ymStr) {
+      const [yStr, mStr] = String(ymStr || getCurrentMonthStr()).split('-');
+      let y = parseInt(yStr, 10);
+      let m = parseInt(mStr, 10) - 1;
+      if (m < 1) {
+        m = 12;
+        y -= 1;
+      }
+      return `${y}-${String(m).padStart(2, '0')}`;
+    }
+
+    function extractMonth(dateOrMonth) {
+      if (!dateOrMonth) return '';
+      const match = String(dateOrMonth).trim().match(/^(\d{4})[\/\-](\d{1,2})/);
+      return match ? `${match[1]}-${String(match[2]).padStart(2, '0')}` : '';
+    }
+
+    function setOptions(selectEl, options, preferredValue) {
+      selectEl.innerHTML = '';
+      (options || []).forEach(opt => {
+        const el = document.createElement('option');
+        el.value = opt;
+        el.textContent = opt;
+        selectEl.appendChild(el);
+      });
+      if (preferredValue !== undefined && preferredValue !== null && options.includes(preferredValue)) {
+        selectEl.value = preferredValue;
+      } else if (options && options.length > 0) {
+        selectEl.value = options[0];
+      }
+    }
+
+    function setIncomeCategory2Disabled(cat2El) {
+      cat2El.innerHTML = '<option value=""></option>';
+      cat2El.value = '';
+      cat2El.disabled = true;
+    }
+
+    function getChildrenForCategory1(cat1) {
+      const hierarchy = appState.settings.categoryHierarchy || FALLBACK_HIERARCHY;
+      return (hierarchy[cat1] && hierarchy[cat1].length > 0) ? hierarchy[cat1] : (cat1 ? [cat1] : ['その他']);
+    }
+
+    function onTypeChange(typeSelectId, cat1SelectId, cat2SelectId, preferredCat1, preferredCat2) {
+      const typeVal = document.getElementById(typeSelectId).value;
+      const cat1Sel = document.getElementById(cat1SelectId);
+      const cat2Sel = document.getElementById(cat2SelectId);
+
+      if (typeVal === '収入') {
+        const incomeCats = (appState.settings.incomeCategories && appState.settings.incomeCategories.length > 0)
+          ? appState.settings.incomeCategories
+          : FALLBACK_INCOME_CATEGORIES;
+        const targetCat1 = preferredCat1 !== undefined ? preferredCat1 : cat1Sel.value;
+        setOptions(cat1Sel, incomeCats, targetCat1);
+        setIncomeCategory2Disabled(cat2Sel);
+        return;
+      }
+
+      const expenseCats = (appState.settings.categories && appState.settings.categories.length > 0)
+        ? appState.settings.categories
+        : Object.keys(FALLBACK_HIERARCHY);
+      const targetCat1 = preferredCat1 !== undefined ? preferredCat1 : cat1Sel.value;
+      setOptions(cat1Sel, expenseCats, targetCat1);
+      cat2Sel.disabled = false;
+      onCategory1Change(typeSelectId, cat1SelectId, cat2SelectId, preferredCat2);
+    }
+
+    function onCategory1Change(typeSelectId, cat1SelectId, cat2SelectId, preferredCat2) {
+      const typeVal = document.getElementById(typeSelectId).value;
+      const cat2Sel = document.getElementById(cat2SelectId);
+
+      if (typeVal === '収入') {
+        setIncomeCategory2Disabled(cat2Sel);
+        return;
+      }
+
+      cat2Sel.disabled = false;
+      const children = getChildrenForCategory1(document.getElementById(cat1SelectId).value);
+      const currentVal = preferredCat2 !== undefined ? preferredCat2 : cat2Sel.value;
+      setOptions(cat2Sel, children, currentVal);
+    }
+
+    /**
+     * 起動時の自動認証＆初期データ取得
+     */
+    async function bootstrapApp() {
+      document.getElementById('inputDate').value = getTodayDateStr();
+      const currentMonth = getCurrentMonthStr();
+      document.getElementById('editFilterMonth').value = currentMonth;
+      document.getElementById('analysisTargetMonth').value = currentMonth;
+      document.getElementById('analysisCompareMonth').value = getPreviousMonthStr(currentMonth);
+
+      showLoadingScreen();
+
+      const savedPasscode = localStorage.getItem(STORAGE_KEYS.PASSCODE) || '';
+      try {
+        const data = await callApi('getInitData', { passcode: savedPasscode });
+        appState.passcode = savedPasscode;
+        if (savedPasscode) {
+          localStorage.setItem(STORAGE_KEYS.PASSCODE, savedPasscode);
+        }
+        applySettingsToUI(data.settings);
+        appState.records = data.records || [];
+        refreshAllViews();
+        setSyncStatus('同期済み');
+        showMainApp();
+      } catch (err) {
+        if (err && err.authError) {
+          localStorage.removeItem(STORAGE_KEYS.PASSCODE);
+          appState.passcode = '';
+          const msg = savedPasscode ? '合言葉が変更されたか無効です。再度入力してください。' : '';
+          showLockScreen(msg);
+        } else {
+          showLockScreen('接続に失敗しました: ' + (err && err.message ? err.message : err));
+        }
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', bootstrapApp);
+
+    function setSyncStatus(text) {
+      document.getElementById('syncStatus').textContent = text;
+    }
+
+    function showNotice(message, level) {
+      const el = document.getElementById('globalNotice');
+      el.className = 'alert show ' + (level === 'error' ? 'alert-error' : 'alert-warn');
+      el.textContent = message;
+    }
+
+    function setFeedback(elementId, message, type) {
+      const el = document.getElementById(elementId);
+      if (!message) {
+        el.className = 'alert';
+        el.textContent = '';
+        return;
+      }
+      el.className = 'alert show alert-' + type;
+      el.textContent = message;
+    }
+
+    /**
+     * 合言葉入力フォーム送信
+     */
+    async function handlePasscodeSubmit(event) {
+      event.preventDefault();
+      const code = document.getElementById('passcodeInput').value.trim();
+      const errEl = document.getElementById('lockError');
+      const btn = document.getElementById('passcodeSubmitBtn');
+
+      errEl.className = 'alert';
+      errEl.textContent = '';
+      btn.disabled = true;
+      btn.textContent = '認証中...';
+
+      try {
+        const data = await callApi('getInitData', { passcode: code });
+        appState.passcode = code;
+        localStorage.setItem(STORAGE_KEYS.PASSCODE, code);
+        applySettingsToUI(data.settings);
+        appState.records = data.records || [];
+        document.getElementById('passcodeInput').value = '';
+        refreshAllViews();
+        setSyncStatus('同期済み');
+        showMainApp();
+      } catch (err) {
+        localStorage.removeItem(STORAGE_KEYS.PASSCODE);
+        appState.passcode = '';
+        errEl.className = 'alert alert-error show';
+        errEl.textContent = err && err.message ? err.message : '認証に失敗しました。';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '認証する';
+      }
+    }
+
+    /**
+     * ログアウト（合言葉クリア）
+     */
+    function handleLogout() {
+      if (!window.confirm('この端末に保存されている合言葉をクリアしてログアウトしますか？')) {
+        return;
+      }
+      localStorage.removeItem(STORAGE_KEYS.PASSCODE);
+      appState.passcode = '';
+      appState.records = [];
+      showLockScreen('');
+    }
+
+    function normalizePresets(rawPresets) {
+      const list = Array.isArray(rawPresets) && rawPresets.length > 0 ? rawPresets : DEFAULT_PRESETS;
+      const normalized = list
+        .filter(p => p && p.name)
+        .map(p => {
+          const name = String(p.name).trim();
+          const type = String(p.type || '支出').trim();
+          let category1 = String(p.category1 || 'その他').trim();
+          const category2 = type === '収入' ? '' : String(p.category2 || category1).trim();
+          const memo = String(p.memo || '').trim();
+
+          if (name.indexOf('クリエイト') !== -1 || name.indexOf('スーパー') !== -1) {
+            return {
+              name: 'クリエイト（食費）',
+              type: '支出',
+              category1: '食費',
+              category2: category2 || '食料品',
+              memo: memo || 'クリエイト'
+            };
+          }
+          if (type === '収入' || name.indexOf('給与') !== -1) {
+            return {
+              name: '給与（収入）',
+              type: '収入',
+              category1: (!category1 || category1 === 'その他') ? 'パパ給料' : category1,
+              category2: '',
+              memo: memo || '給与'
+            };
+          }
+          return { name, type, category1, category2, memo };
+        });
+
+      return normalized.length > 0 ? normalized : DEFAULT_PRESETS.slice();
+    }
+
+    function applySettingsToUI(settings) {
+      const normalizedPresets = normalizePresets(settings.presets);
+      appState.settings = Object.assign({}, settings, { presets: normalizedPresets });
+
+      setOptions(document.getElementById('inputType'), settings.types);
+      onTypeChange('inputType', 'inputCategory1', 'inputCategory2');
+      setOptions(document.getElementById('inputMember'), settings.members);
+
+      setOptions(document.getElementById('editFilterType'), ['すべて'].concat(settings.types));
+      setOptions(document.getElementById('editType'), settings.types);
+      onTypeChange('editType', 'editCategory1', 'editCategory2');
+      setOptions(document.getElementById('editMember'), settings.members);
+
+      const savedMember = localStorage.getItem(STORAGE_KEYS.MEMBER);
+      if (savedMember && settings.members.includes(savedMember)) {
+        document.getElementById('inputMember').value = savedMember;
+      }
+
+      const presetStrip = document.getElementById('presetStrip');
+      presetStrip.innerHTML = '';
+      normalizedPresets.forEach((preset, idx) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'preset-chip';
+        chip.textContent = preset.name;
+        chip.onclick = () => applyPreset(idx);
+        presetStrip.appendChild(chip);
+      });
+
+      const aiStatusEl = document.getElementById('aiKeyStatus');
+      const runAiBtn = document.getElementById('runAiBtn');
+      const globalNotice = document.getElementById('globalNotice');
+      if (settings.aiConfigured) {
+        aiStatusEl.textContent = 'APIキー設定済み';
+        runAiBtn.disabled = false;
+        globalNotice.className = 'alert alert-warn';
+        globalNotice.textContent = '';
+      } else {
+        aiStatusEl.textContent = '未設定（GEMINI_API_KEY）';
+        runAiBtn.disabled = true;
+        showNotice('スクリプトプロパティに GEMINI_API_KEY が未設定のため、AI分析ボタンは無効です。', 'warn');
+      }
+    }
+
+    function saveMemberToStorage() {
+      const memberVal = document.getElementById('inputMember').value;
+      if (memberVal) localStorage.setItem(STORAGE_KEYS.MEMBER, memberVal);
+    }
+
+    function applyPreset(index) {
+      const preset = appState.settings.presets[index];
+      if (!preset) return;
+      document.getElementById('inputType').value = preset.type;
+      onTypeChange('inputType', 'inputCategory1', 'inputCategory2', preset.category1, preset.category2);
+
+      const cat1Sel = document.getElementById('inputCategory1');
+      if (preset.category1 && !Array.from(cat1Sel.options).some(o => o.value === preset.category1)) {
+        const opt = document.createElement('option');
+        opt.value = preset.category1;
+        opt.textContent = preset.category1;
+        cat1Sel.appendChild(opt);
+        cat1Sel.value = preset.category1;
+      }
+
+      document.getElementById('inputMemo').value = preset.memo || '';
+      renderInputMonthList();
+      document.getElementById('inputAmount').focus();
+    }
+
+    function switchTab(tabName) {
+      const tabs = {
+        input: { btn: 'tabBtnInput', panel: 'panelInput' },
+        edit: { btn: 'tabBtnEdit', panel: 'panelEdit' },
+        analysis: { btn: 'tabBtnAnalysis', panel: 'panelAnalysis' }
+      };
+
+      Object.keys(tabs).forEach(key => {
+        const isTarget = key === tabName;
+        document.getElementById(tabs[key].btn).classList.toggle('active', isTarget);
+        document.getElementById(tabs[key].btn).setAttribute('aria-selected', String(isTarget));
+        document.getElementById(tabs[key].panel).classList.toggle('active', isTarget);
+      });
+
+      if (tabName === 'input') renderInputMonthList();
+      if (tabName === 'edit') renderEditList();
+      if (tabName === 'analysis') renderAnalysis();
+    }
+
+    function refreshAllViews() {
+      renderInputMonthList();
+      renderEditList();
+      renderAnalysis();
+    }
+
+    function formatCategoryPairHtml(cat1, cat2) {
+      const c1 = escapeHtml(cat1 || 'その他');
+      const c2 = escapeHtml(cat2 || '');
+      return (!c2 || c2 === cat1) ? `<strong>${c1}</strong>` : `<strong>${c1}</strong><span class="cat-sub-badge">${c2}</span>`;
+    }
+
+    function renderInputMonthList() {
+      const dateVal = document.getElementById('inputDate').value || getTodayDateStr();
+      const targetMonth = extractMonth(dateVal);
+      const targetType = document.getElementById('inputType').value;
+
+      document.getElementById('inputListTitle').textContent = `${targetMonth}（${targetType}）の入力済みデータ`;
+
+      const filtered = appState.records
+        .filter(r => r.month === targetMonth && r.type === targetType)
+        .sort((a, b) => b.date.localeCompare(a.date) || b.rowIndex - a.rowIndex);
+
+      const totalAmount = filtered.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+      document.getElementById('inputListCount').textContent = `${filtered.length}件`;
+
+      const amountClass = targetType === '収入' ? 'amount-income' : 'amount-expense';
+      document.getElementById('inputListSummary').innerHTML = `
+        <span>対象月：<strong>${escapeHtml(targetMonth)}</strong> ／ 分類：<strong>${escapeHtml(targetType)}</strong></span>
+        <span>合計：<strong class="${amountClass}">${formatYen(totalAmount)}</strong></span>
+      `;
+
+      const tbody = document.getElementById('inputListBody');
+      if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="empty-msg">該当する入力済みデータはありません。</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(r => `
+        <tr>
+          <td>${escapeHtml(r.date)}</td>
+          <td>${formatCategoryPairHtml(r.category1, r.category2)}</td>
+          <td class="num ${amountClass}">${formatYen(r.amount)}</td>
+          <td>${escapeHtml(r.member)}</td>
+          <td class="memo-cell">${escapeHtml(r.memo)}</td>
+        </tr>
+      `).join('');
+    }
+
+    async function handleEntrySubmit(event) {
+      event.preventDefault();
+
+      const typeVal = document.getElementById('inputType').value;
+      const payload = {
+        date: document.getElementById('inputDate').value,
+        type: typeVal,
+        category1: document.getElementById('inputCategory1').value,
+        category2: typeVal === '収入' ? '' : document.getElementById('inputCategory2').value,
+        amount: Number(document.getElementById('inputAmount').value),
+        member: document.getElementById('inputMember').value,
+        memo: document.getElementById('inputMemo').value.trim()
+      };
+
+      if (!payload.date || !payload.type || !payload.amount || payload.amount <= 0) {
+        setFeedback('inputFeedback', '日付・収支分類・1以上の金額を正しく入力してください。', 'error');
+        return;
+      }
+
+      const submitBtn = document.getElementById('submitEntryBtn');
+      submitBtn.disabled = true;
+      submitBtn.textContent = '重複チェック中...';
+      setFeedback('inputFeedback', '', '');
+      setSyncStatus('確認中...');
+
+      try {
+        const dupRes = await callApi('checkDuplicateRecord', { payload });
+        if (dupRes && dupRes.isDuplicate) {
+          const targetMonth = extractMonth(payload.date);
+          const detailLines = (dupRes.samples || [])
+            .map(s => {
+              const catLabel = s.category2 && s.category2 !== s.category1 ? `${s.category1} / ${s.category2}` : s.category1;
+              return `・${s.date} / ${catLabel} / ${formatYen(s.amount)}（${s.member}${s.memo ? '・' + s.memo : ''}）`;
+            })
+            .join('\n');
+          const ok = window.confirm(
+            `【重複の可能性があります】\n${targetMonth} の「${payload.type}」で同じ金額（${formatYen(payload.amount)}）が既に ${dupRes.count} 件登録されています。\n\n${detailLines}\n\nこのまま登録しますか？`
+          );
+          if (!ok) {
+            setSyncStatus('同期済み');
+            setFeedback('inputFeedback', '登録をキャンセルしました。', 'warn');
+            return;
+          }
+        }
+
+        submitBtn.textContent = '送信中...';
+        setSyncStatus('登録中...');
+
+        const addRes = await callApi('addRecord', { payload });
+        setSyncStatus('同期済み');
+        if (addRes && addRes.success) {
+          appState.records = addRes.records || [];
+          document.getElementById('inputAmount').value = '';
+          document.getElementById('inputMemo').value = '';
+          setFeedback('inputFeedback', '登録が完了しました。', 'success');
+          refreshAllViews();
+        }
+      } catch (err) {
+        setSyncStatus('エラー');
+        setFeedback('inputFeedback', '処理に失敗しました: ' + (err && err.message ? err.message : err), 'error');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = '送信する';
+      }
+    }
+
+    function openPriorFixedCostModal() {
+      const currentDateVal = document.getElementById('inputDate').value || getTodayDateStr();
+      const targetMonth = extractMonth(currentDateVal);
+      const priorMonth = getPreviousMonthStr(targetMonth);
+      const defaultMember = document.getElementById('inputMember').value || (appState.settings.members[0] || 'パパ');
+      const copyTargetDate = extractMonth(currentDateVal) === targetMonth ? currentDateVal : `${targetMonth}-01`;
+
+      const rawFixed = appState.records.filter(r => r.month === priorMonth && r.category1 === '固定費');
+      const fixedItems = rawFixed.slice(0, 7).map((c, idx) => ({
+        index: idx,
+        label: c.category2 ? `固定費 / ${c.category2}` : '固定費',
+        date: copyTargetDate,
+        type: c.type || '支出',
+        amount: Number(c.amount) || 0,
+        category1: '固定費',
+        category2: c.category2 || '',
+        member: c.member || defaultMember,
+        memo: c.memo || ''
+      }));
+
+      while (fixedItems.length < 7) {
+        fixedItems.push({
+          index: fixedItems.length,
+          label: `固定費（枠${fixedItems.length + 1}）`,
+          date: copyTargetDate,
+          type: '支出',
+          amount: 0,
+          category1: '固定費',
+          category2: 'その他',
+          member: defaultMember,
+          memo: ''
+        });
+      }
+
+      const priorWater = appState.records.find(
+        r => r.month === priorMonth &&
+          (r.memo === EXTRA_FIXED_COPY_ITEM.memo ||
+            (r.category1 === EXTRA_FIXED_COPY_ITEM.category1 && r.category2 === EXTRA_FIXED_COPY_ITEM.category2))
+      );
+
+      fixedItems.push({
+        index: 7,
+        label: EXTRA_FIXED_COPY_ITEM.label,
+        date: copyTargetDate,
+        type: EXTRA_FIXED_COPY_ITEM.type,
+        amount: priorWater ? (Number(priorWater.amount) || 0) : EXTRA_FIXED_COPY_ITEM.defaultAmount,
+        category1: EXTRA_FIXED_COPY_ITEM.category1,
+        category2: EXTRA_FIXED_COPY_ITEM.category2,
+        member: (priorWater && priorWater.member) ? priorWater.member : defaultMember,
+        memo: EXTRA_FIXED_COPY_ITEM.memo
+      });
+
+      appState.priorFixedCandidates = fixedItems;
+      document.getElementById('copyFixedTitle').textContent = `${priorMonth} の固定費をコピー（${targetMonth} へ・全8項目）`;
+      document.getElementById('copyFixedDesc').textContent =
+        `コピーする項目と金額を確認してください（コピー先日付: ${copyTargetDate}／金額が0円の項目はスキップされます）。`;
+      document.getElementById('execCopyFixedBtn').disabled = false;
+
+      document.getElementById('copyFixedList').innerHTML = fixedItems.map((item, idx) => `
+        <div class="copy-item-row">
+          <label>
+            <input type="checkbox" class="fixed-copy-checkbox" data-idx="${idx}" ${item.amount > 0 ? 'checked' : ''} />
+            <span>
+              <strong>${escapeHtml(item.label)}</strong>
+              ${item.memo && item.label.indexOf(item.memo) === -1 ? `<span>（${escapeHtml(item.memo)}）</span>` : ''}
+              <span style="color: var(--text-muted); font-size: 12px;">[${escapeHtml(item.member)}]</span>
+            </span>
+          </label>
+          <input type="number" class="copy-amount-input" data-amt-idx="${idx}" inputmode="numeric" min="0" step="1" value="${Number(item.amount) || 0}" aria-label="${escapeHtml(item.label)}の金額" />
+        </div>
+      `).join('');
+
+      document.getElementById('copyFixedModal').classList.add('active');
+    }
+
+    function closeCopyFixedModal() {
+      document.getElementById('copyFixedModal').classList.remove('active');
+    }
+
+    async function executeCopyFixedCosts() {
+      const checkedBoxes = Array.from(document.querySelectorAll('.fixed-copy-checkbox:checked'));
+      if (checkedBoxes.length === 0) {
+        window.alert('コピーする項目を1件以上選択してください。');
+        return;
+      }
+
+      const selectedItems = checkedBoxes
+        .map(cb => {
+          const idx = parseInt(cb.getAttribute('data-idx'), 10);
+          const base = appState.priorFixedCandidates[idx];
+          if (!base) return null;
+          const amtInput = document.querySelector(`.copy-amount-input[data-amt-idx="${idx}"]`);
+          const amtVal = amtInput ? Math.round(Number(amtInput.value) || 0) : Math.round(Number(base.amount) || 0);
+          return Object.assign({}, base, { amount: amtVal });
+        })
+        .filter(item => item && item.amount > 0);
+
+      if (selectedItems.length === 0) {
+        window.alert('金額が1円以上の項目を選択してください。');
+        return;
+      }
+
+      const execBtn = document.getElementById('execCopyFixedBtn');
+      execBtn.disabled = true;
+      execBtn.textContent = '重複チェック中...';
+      setSyncStatus('確認中...');
+
+      const dupWarnings = selectedItems
+        .filter(item => appState.records.some(
+          r => r.month === extractMonth(item.date) && r.type === item.type && Number(r.amount) === Number(item.amount)
+        ))
+        .map(item => `・${item.label}（${formatYen(item.amount)}）`);
+
+      if (dupWarnings.length > 0) {
+        const ok = window.confirm(
+          `【重複の可能性があります】\n以下の項目と同じ月・収支分類・金額のデータが既に存在します：\n\n${dupWarnings.join('\n')}\n\nこのままコピー登録しますか？`
+        );
+        if (!ok) {
+          execBtn.disabled = false;
+          execBtn.textContent = '選択した項目をコピー';
+          setSyncStatus('同期済み');
+          return;
+        }
+      }
+
+      execBtn.textContent = 'コピー中...';
+      setSyncStatus('コピー中...');
+
+      try {
+        const res = await callApi('copyPriorMonthFixedCosts', { itemsToCopy: selectedItems });
+        setSyncStatus('同期済み');
+        closeCopyFixedModal();
+        if (res && res.success) {
+          appState.records = res.records || [];
+          setFeedback('inputFeedback', `${res.copiedCount}件のデータをコピーしました。`, 'success');
+          refreshAllViews();
+        }
+      } catch (err) {
+        setSyncStatus('エラー');
+        window.alert('コピーに失敗しました: ' + (err && err.message ? err.message : err));
+      } finally {
+        execBtn.disabled = false;
+        execBtn.textContent = '選択した項目をコピー';
+      }
+    }
+
+    function renderEditList() {
+      const targetMonth = document.getElementById('editFilterMonth').value || getCurrentMonthStr();
+      const filterType = document.getElementById('editFilterType').value || 'すべて';
+
+      const filtered = appState.records
+        .filter(r => r.month === targetMonth && (filterType === 'すべて' || r.type === filterType))
+        .sort((a, b) => b.date.localeCompare(a.date) || b.rowIndex - a.rowIndex);
+
+      document.getElementById('editListCount').textContent = `${filtered.length}件`;
+      const tbody = document.getElementById('editListBody');
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="empty-msg">該当するデータはありません。</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(r => {
+        const isIncome = r.type === '収入';
+        return `
+          <tr>
+            <td>${escapeHtml(r.date)}</td>
+            <td><span class="badge ${isIncome ? 'badge-income' : 'badge-expense'}">${escapeHtml(r.type)}</span></td>
+            <td>${formatCategoryPairHtml(r.category1, r.category2)}</td>
+            <td class="num ${isIncome ? 'amount-income' : 'amount-expense'}">${formatYen(r.amount)}</td>
+            <td>${escapeHtml(r.member)}</td>
+            <td class="memo-cell">${escapeHtml(r.memo)}</td>
+            <td>
+              <div class="action-btns">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="openEditModal('${escapeHtml(r.createdAt)}', ${Number(r.rowIndex)})">編集</button>
+                <button type="button" class="btn btn-danger btn-sm" onclick="handleDeleteRecord('${escapeHtml(r.createdAt)}', ${Number(r.rowIndex)}, '${escapeHtml(r.date)}', ${Number(r.amount)})">削除</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function openEditModal(createdAt, rowIndex) {
+      const rec = appState.records.find(r => r.createdAt === createdAt) ||
+                  appState.records.find(r => Number(r.rowIndex) === Number(rowIndex));
+      if (!rec) {
+        window.alert('対象データが見つかりませんでした。');
+        return;
+      }
+
+      document.getElementById('editRowIndex').value = rec.rowIndex;
+      document.getElementById('editCreatedAt').value = rec.createdAt;
+      document.getElementById('editDate').value = rec.date;
+      document.getElementById('editType').value = rec.type;
+      onTypeChange('editType', 'editCategory1', 'editCategory2', rec.category1, rec.category2);
+
+      const cat1Sel = document.getElementById('editCategory1');
+      if (rec.category1 && !Array.from(cat1Sel.options).some(o => o.value === rec.category1)) {
+        const opt = document.createElement('option');
+        opt.value = rec.category1;
+        opt.textContent = rec.category1;
+        cat1Sel.appendChild(opt);
+        cat1Sel.value = rec.category1;
+      }
+
+      const cat2Sel = document.getElementById('editCategory2');
+      if (rec.type !== '収入' && rec.category2 && !Array.from(cat2Sel.options).some(o => o.value === rec.category2)) {
+        const opt2 = document.createElement('option');
+        opt2.value = rec.category2;
+        opt2.textContent = rec.category2;
+        cat2Sel.appendChild(opt2);
+        cat2Sel.value = rec.category2;
+      }
+
+      document.getElementById('editAmount').value = rec.amount;
+      document.getElementById('editMember').value = rec.member;
+      document.getElementById('editMemo').value = rec.memo;
+      document.getElementById('editModal').classList.add('active');
+    }
+
+    function closeEditModal() {
+      document.getElementById('editModal').classList.remove('active');
+    }
+
+    async function handleEditSave(event) {
+      event.preventDefault();
+
+      const typeVal = document.getElementById('editType').value;
+      const payload = {
+        rowIndex: Number(document.getElementById('editRowIndex').value),
+        createdAt: document.getElementById('editCreatedAt').value,
+        date: document.getElementById('editDate').value,
+        type: typeVal,
+        category1: document.getElementById('editCategory1').value,
+        category2: typeVal === '収入' ? '' : document.getElementById('editCategory2').value,
+        amount: Number(document.getElementById('editAmount').value),
+        member: document.getElementById('editMember').value,
+        memo: document.getElementById('editMemo').value.trim()
+      };
+
+      const saveBtn = document.getElementById('saveEditBtn');
+      saveBtn.disabled = true;
+      saveBtn.textContent = '保存中...';
+      setSyncStatus('更新中...');
+
+      try {
+        const res = await callApi('updateRecord', { payload });
+        setSyncStatus('同期済み');
+        closeEditModal();
+        if (res && res.success) {
+          appState.records = res.records || [];
+          setFeedback('editFeedback', 'データを更新しました。', 'success');
+          refreshAllViews();
+        }
+      } catch (err) {
+        setSyncStatus('エラー');
+        window.alert('更新に失敗しました: ' + (err && err.message ? err.message : err));
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = '更新を保存';
+      }
+    }
+
+    async function handleDeleteRecord(createdAt, rowIndex, dateStr, amount) {
+      if (!window.confirm(`本当にこのデータを削除しますか？\n日付: ${dateStr} / 金額: ${formatYen(amount)}`)) return;
+
+      setSyncStatus('削除中...');
+      try {
+        const res = await callApi('deleteRecord', { rowIndex, createdAt });
+        setSyncStatus('同期済み');
+        if (res && res.success) {
+          appState.records = res.records || [];
+          setFeedback('editFeedback', 'データを削除しました。', 'success');
+          refreshAllViews();
+        }
+      } catch (err) {
+        setSyncStatus('エラー');
+        setFeedback('editFeedback', '削除に失敗しました: ' + (err && err.message ? err.message : err), 'error');
+      }
+    }
+
+    function renderAnalysis() {
+      const targetMonth = document.getElementById('analysisTargetMonth').value || getCurrentMonthStr();
+      const compareMonth = document.getElementById('analysisCompareMonth').value || getPreviousMonthStr(targetMonth);
+
+      const calcMonthSummary = (ym) => {
+        let expenseTotal = 0;
+        let incomeTotal = 0;
+        const byCategory1 = {};
+        const byCategory2 = {};
+
+        appState.records.filter(r => r.month === ym).forEach(r => {
+          const amt = Number(r.amount) || 0;
+          if (r.type === '収入') {
+            incomeTotal += amt;
+          } else {
+            expenseTotal += amt;
+            const c1 = r.category1 || 'その他';
+            const c2 = r.category2 || c1;
+            byCategory1[c1] = (byCategory1[c1] || 0) + amt;
+            const pairKey = `${c1} / ${c2}`;
+            byCategory2[pairKey] = (byCategory2[pairKey] || 0) + amt;
+          }
+        });
+
+        return { month: ym, expenseTotal, incomeTotal, balance: incomeTotal - expenseTotal, byCategory1, byCategory2 };
+      };
+
+      const targetSum = calcMonthSummary(targetMonth);
+      const compareSum = calcMonthSummary(compareMonth);
+      const fmtDiff = d => (d > 0 ? `+${formatYen(d)}` : formatYen(d));
+
+      document.getElementById('analysisKpiGrid').innerHTML = `
+        <div class="kpi-box">
+          <div class="kpi-label">支出合計（${escapeHtml(targetMonth)}）</div>
+          <div class="kpi-val amount-expense">${formatYen(targetSum.expenseTotal)}</div>
+          <div class="kpi-sub">比較月比: <strong>${escapeHtml(fmtDiff(targetSum.expenseTotal - compareSum.expenseTotal))}</strong></div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">収入合計（${escapeHtml(targetMonth)}）</div>
+          <div class="kpi-val amount-income">${formatYen(targetSum.incomeTotal)}</div>
+          <div class="kpi-sub">比較月比: <strong>${escapeHtml(fmtDiff(targetSum.incomeTotal - compareSum.incomeTotal))}</strong></div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">収支差額（収入 − 支出）</div>
+          <div class="kpi-val">${formatYen(targetSum.balance)}</div>
+          <div class="kpi-sub">比較月比: <strong>${escapeHtml(fmtDiff(targetSum.balance - compareSum.balance))}</strong></div>
+        </div>
+      `;
+
+      const cat1Set = new Set([
+        ...(appState.settings.categories || []),
+        ...Object.keys(targetSum.byCategory1),
+        ...Object.keys(compareSum.byCategory1)
+      ]);
+      const cat1Rows = Array.from(cat1Set).map(cat => {
+        const tVal = targetSum.byCategory1[cat] || 0;
+        const cVal = compareSum.byCategory1[cat] || 0;
+        return { cat, tVal, cVal, diff: tVal - cVal };
+      });
+
+      const maxCat1Val = Math.max(1, ...cat1Rows.map(x => Math.max(x.tVal, x.cVal)));
+      document.getElementById('analysisCategory1Body').innerHTML = cat1Rows.length === 0
+        ? '<tr><td colspan="5" class="empty-msg">比較対象のデータがありません。</td></tr>'
+        : cat1Rows.map(row => {
+            const pct = Math.min(100, Math.round((row.tVal / maxCat1Val) * 100));
+            const diffColor = row.diff > 0 ? 'amount-expense' : (row.diff < 0 ? 'amount-income' : '');
+            return `
+              <tr>
+                <td><strong>${escapeHtml(row.cat)}</strong></td>
+                <td class="num">${formatYen(row.tVal)}</td>
+                <td class="num">${formatYen(row.cVal)}</td>
+                <td class="num ${diffColor}">${escapeHtml(fmtDiff(row.diff))}</td>
+                <td>
+                  <div class="diff-bar-wrap"><div class="diff-bar-fill" style="width: ${pct}%;"></div></div>
+                  <span style="font-size: 11px; color: var(--text-muted);">${pct}%</span>
+                </td>
+              </tr>
+            `;
+          }).join('');
+
+      const cat2Set = new Set([
+        ...Object.keys(targetSum.byCategory2),
+        ...Object.keys(compareSum.byCategory2)
+      ]);
+      const cat2Rows = Array.from(cat2Set)
+        .map(pairKey => {
+          const tVal = targetSum.byCategory2[pairKey] || 0;
+          const cVal = compareSum.byCategory2[pairKey] || 0;
+          return { pairKey, tVal, cVal, diff: tVal - cVal };
+        })
+        .sort((a, b) => b.tVal - a.tVal || a.pairKey.localeCompare(b.pairKey));
+
+      document.getElementById('analysisCategory2Body').innerHTML = cat2Rows.length === 0
+        ? '<tr><td colspan="4" class="empty-msg">比較対象の内訳データがありません。</td></tr>'
+        : cat2Rows.map(row => {
+            const diffColor = row.diff > 0 ? 'amount-expense' : (row.diff < 0 ? 'amount-income' : '');
+            return `
+              <tr>
+                <td>${escapeHtml(row.pairKey)}</td>
+                <td class="num">${formatYen(row.tVal)}</td>
+                <td class="num">${formatYen(row.cVal)}</td>
+                <td class="num ${diffColor}">${escapeHtml(fmtDiff(row.diff))}</td>
+              </tr>
+            `;
+          }).join('');
+
+      const buildMemoItems = (ym) => {
+        return appState.records
+          .filter(r => r.month === ym && r.type !== '収入')
+          .map(r => ({
+            date: r.date,
+            category1: r.category1 || 'その他',
+            category2: r.category2 || '',
+            amount: Number(r.amount) || 0,
+            member: r.member || '',
+            memo: r.memo || ''
+          }))
+          .filter(item => item.memo !== '');
+      };
+
+      const targetMemoItems = buildMemoItems(targetMonth);
+      const compareMemoItems = buildMemoItems(compareMonth);
+
+      appState.lastAnalysisSummary = {
+        targetMonth,
+        compareMonth,
+        targetSummary: targetSum,
+        compareSummary: compareSum,
+        category1Comparison: cat1Rows,
+        category2Comparison: cat2Rows,
+        targetMemoItems,
+        compareMemoItems
+      };
+    }
+
+    async function handleRunGeminiAnalysis() {
+      if (!appState.settings.aiConfigured) {
+        window.alert('GEMINI_API_KEY がスクリプトプロパティに設定されていません。');
+        return;
+      }
+      renderAnalysis();
+      if (!appState.lastAnalysisSummary) return;
+
+      const btn = document.getElementById('runAiBtn');
+      const errEl = document.getElementById('aiError');
+      const boxEl = document.getElementById('aiResultBox');
+
+      btn.disabled = true;
+      btn.textContent = 'AI分析中...';
+      errEl.className = 'alert';
+      errEl.textContent = '';
+      boxEl.className = 'ai-box';
+      boxEl.textContent = '';
+      setSyncStatus('AI分析中...');
+
+      try {
+        const res = await callApi('analyzeBudgetWithGemini', {
+          analysisPayload: appState.lastAnalysisSummary
+        });
+        setSyncStatus('同期済み');
+        if (res && res.success) {
+          boxEl.textContent = res.advice || '';
+          boxEl.className = 'ai-box show';
+        }
+      } catch (err) {
+        setSyncStatus('エラー');
+        errEl.className = 'alert alert-error show';
+        errEl.textContent = 'AI分析に失敗しました: ' + (err && err.message ? err.message : err);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'AIで家計を分析する';
+      }
+    }
+  </script>
+</body>
+</html>
