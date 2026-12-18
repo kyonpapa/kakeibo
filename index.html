@@ -11,8 +11,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="家計簿" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%232563eb'/%3E%3Ctext x='96' y='118' font-size='92' text-anchor='middle' fill='%23ffffff' font-family='sans-serif' font-weight='bold'%3E%C2%A5%3C/text%3E%3C/svg%3E" />
-  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%232563eb'/%3E%3Ctext x='96' y='118' font-size='92' text-anchor='middle' fill='%23ffffff' font-family='sans-serif' font-weight='bold'%3E%C2%A5%3C/text%3E%3C/svg%3E" />
+  <link rel="icon" type="image/png" href="./%E8%A2%AB%E5%86%99%E4%BD%93.PNG" />
+  <link rel="apple-touch-icon" href="./%E8%A2%AB%E5%86%99%E4%BD%93.PNG" />
 
   <style>
     :root {
@@ -930,7 +930,17 @@
             </div>
             <div class="form-group">
               <label for="editFilterType">収支分類</label>
-              <select id="editFilterType" onchange="renderEditList()"></select>
+              <select id="editFilterType" onchange="onEditFilterTypeChange()"></select>
+            </div>
+          </div>
+          <div class="form-grid" style="margin-bottom: 10px;">
+            <div class="form-group">
+              <label for="editFilterCategory1">カテゴリ1</label>
+              <select id="editFilterCategory1" onchange="onEditFilterCategory1Change()"></select>
+            </div>
+            <div class="form-group">
+              <label for="editFilterCategory2">カテゴリ2</label>
+              <select id="editFilterCategory2" onchange="renderEditList()"></select>
             </div>
           </div>
           <div class="form-group">
@@ -1360,6 +1370,74 @@
     }
 
     /**
+     * データ編集タブ用：カテゴリ1・カテゴリ2検索フィルターの選択肢同期
+     */
+    function syncEditFilterCategoryOptions(preferredCat1, preferredCat2) {
+      const typeFilter = document.getElementById('editFilterType').value || 'すべて';
+      const cat1Sel = document.getElementById('editFilterCategory1');
+      const cat2Sel = document.getElementById('editFilterCategory2');
+
+      const expenseCats = (appState.settings.categories && appState.settings.categories.length > 0)
+        ? appState.settings.categories
+        : Object.keys(FALLBACK_HIERARCHY);
+      const incomeCats = (appState.settings.incomeCategories && appState.settings.incomeCategories.length > 0)
+        ? appState.settings.incomeCategories
+        : FALLBACK_INCOME_CATEGORIES;
+
+      let cat1Options;
+      if (typeFilter === '収入') {
+        cat1Options = ['すべて'].concat(incomeCats);
+      } else if (typeFilter === '支出') {
+        cat1Options = ['すべて'].concat(expenseCats);
+      } else {
+        cat1Options = ['すべて'].concat(Array.from(new Set(expenseCats.concat(incomeCats))));
+      }
+
+      const targetCat1 = preferredCat1 !== undefined ? preferredCat1 : cat1Sel.value;
+      setOptions(cat1Sel, cat1Options, cat1Options.includes(targetCat1) ? targetCat1 : 'すべて');
+      syncEditFilterCategory2Options(preferredCat2);
+    }
+
+    function syncEditFilterCategory2Options(preferredCat2) {
+      const typeFilter = document.getElementById('editFilterType').value || 'すべて';
+      const cat1Val = document.getElementById('editFilterCategory1').value || 'すべて';
+      const cat2Sel = document.getElementById('editFilterCategory2');
+
+      const isIncomeOnly = typeFilter === '収入' ||
+        (appState.settings.incomeCategories || []).includes(cat1Val) && !(appState.settings.categories || []).includes(cat1Val);
+
+      if (isIncomeOnly) {
+        cat2Sel.innerHTML = '<option value="すべて">すべて</option>';
+        cat2Sel.value = 'すべて';
+        cat2Sel.disabled = true;
+        return;
+      }
+
+      cat2Sel.disabled = false;
+      let cat2Options;
+      if (cat1Val !== 'すべて') {
+        cat2Options = ['すべて'].concat(getChildrenForCategory1(cat1Val));
+      } else {
+        const hierarchy = appState.settings.categoryHierarchy || FALLBACK_HIERARCHY;
+        const allChildren = Object.keys(hierarchy).reduce((acc, k) => acc.concat(hierarchy[k] || []), []);
+        cat2Options = ['すべて'].concat(Array.from(new Set(allChildren)));
+      }
+
+      const targetCat2 = preferredCat2 !== undefined ? preferredCat2 : cat2Sel.value;
+      setOptions(cat2Sel, cat2Options, cat2Options.includes(targetCat2) ? targetCat2 : 'すべて');
+    }
+
+    function onEditFilterTypeChange() {
+      syncEditFilterCategoryOptions('すべて', 'すべて');
+      renderEditList();
+    }
+
+    function onEditFilterCategory1Change() {
+      syncEditFilterCategory2Options('すべて');
+      renderEditList();
+    }
+
+    /**
      * 起動時の自動認証＆初期データ取得
      */
     async function bootstrapApp() {
@@ -1505,7 +1583,7 @@
               type: type || '支出',
               category1: 'こども',
               category2: type === '収入' ? '' : (category2 || 'こども'),
-              memo: memo || ''
+              memo: ''
             };
           }
           return { name, type, category1, category2, memo };
@@ -1534,6 +1612,7 @@
       setOptions(document.getElementById('inputMember'), settings.members);
 
       setOptions(document.getElementById('editFilterType'), ['すべて'].concat(settings.types));
+      syncEditFilterCategoryOptions('すべて', 'すべて');
       setOptions(document.getElementById('editType'), settings.types);
       onTypeChange('editType', 'editCategory1', 'editCategory2');
       setOptions(document.getElementById('editMember'), settings.members);
@@ -1600,7 +1679,8 @@
         }
       }
 
-      document.getElementById('inputMemo').value = preset.memo || '';
+      const isKodomoPreset = preset.name === 'こども' || preset.category1 === 'こども';
+      document.getElementById('inputMemo').value = isKodomoPreset ? '' : (preset.memo || '');
       renderInputMonthList();
       document.getElementById('inputAmount').focus();
     }
@@ -1897,6 +1977,9 @@
     function renderEditList() {
       const targetMonth = document.getElementById('editFilterMonth').value || getCurrentMonthStr();
       const filterType = document.getElementById('editFilterType').value || 'すべて';
+      const filterCat1 = document.getElementById('editFilterCategory1').value || 'すべて';
+      const filterCat2El = document.getElementById('editFilterCategory2');
+      const filterCat2 = (filterCat2El && !filterCat2El.disabled) ? (filterCat2El.value || 'すべて') : 'すべて';
       const keywordEl = document.getElementById('editSearchKeyword');
       const keyword = keywordEl ? keywordEl.value : '';
 
@@ -1904,6 +1987,8 @@
         .filter(r =>
           r.month === targetMonth &&
           (filterType === 'すべて' || r.type === filterType) &&
+          (filterCat1 === 'すべて' || r.category1 === filterCat1) &&
+          (filterCat2 === 'すべて' || r.category2 === filterCat2) &&
           matchesSearchKeyword(r, keyword)
         )
         .sort((a, b) => b.date.localeCompare(a.date) || b.rowIndex - a.rowIndex);
@@ -1912,8 +1997,9 @@
       const tbody = document.getElementById('editListBody');
 
       if (filtered.length === 0) {
-        const emptyText = String(keyword || '').trim()
-          ? '検索条件に一致するデータはありません。'
+        const hasFilter = filterType !== 'すべて' || filterCat1 !== 'すべて' || filterCat2 !== 'すべて' || String(keyword || '').trim() !== '';
+        const emptyText = hasFilter
+          ? '検索・絞り込み条件に一致するデータはありません。'
           : '該当するデータはありません。';
         tbody.innerHTML = `<tr><td colspan="7" class="empty-msg">${escapeHtml(emptyText)}</td></tr>`;
         return;

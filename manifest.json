@@ -1,23 +1,23 @@
 {
   "name": "共有家計簿",
   "short_name": "家計簿",
-  "description": "家族で共有できるPWA対応家計簿ウェブアプリ",
-  "start_url": "./index.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f4f6f9",
   "theme_color": "#2563eb",
+  "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%232563eb'/%3E%3Ctext x='96' y='118' font-size='92' text-anchor='middle' fill='%23ffffff' font-family='sans-serif' font-weight='bold'%3E%C2%A5%3C/text%3E%3C/svg%3E",
+      "src": "./%E8%A2%AB%E5%86%99%E4%BD%93.PNG",
       "sizes": "192x192",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='108' fill='%232563eb'/%3E%3Ctext x='256' y='316' font-size='248' text-anchor='middle' fill='%23ffffff' font-family='sans-serif' font-weight='bold'%3E%C2%A5%3C/text%3E%3C/svg%3E",
+      "src": "./%E8%A2%AB%E5%86%99%E4%BD%93.PNG",
       "sizes": "512x512",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]
